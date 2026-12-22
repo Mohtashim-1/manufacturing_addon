@@ -174,10 +174,22 @@ function _sync_bom_carton_display(frm) {
 		qty_ctn = bom_qty / carton_qty;
 	}
 	if (frm.fields_dict.custom_carton_item && frm.doc.custom_carton_item !== carton_item) {
-		frm.set_value("custom_carton_item", carton_item || null);
+		_set_bom_display_value(frm, "custom_carton_item", carton_item || null);
 	}
 	if (frm.fields_dict.custom_qty_ctn && flt(frm.doc.custom_qty_ctn) !== flt(qty_ctn)) {
-		frm.set_value("custom_qty_ctn", qty_ctn || 0);
+		_set_bom_display_value(frm, "custom_qty_ctn", qty_ctn || 0);
+	}
+}
+
+// On submitted BOMs, update the display only: set_value would dirty the form and
+// show "Update", which re-runs BOM validations (e.g. inactive BOM linked to other BOMs).
+// The server recomputes these fields on save anyway (sync_bom_carton_fields).
+function _set_bom_display_value(frm, fieldname, value) {
+	if (frm.doc.docstatus === 0) {
+		frm.set_value(fieldname, value);
+	} else {
+		frm.doc[fieldname] = value;
+		frm.refresh_field(fieldname);
 	}
 }
 

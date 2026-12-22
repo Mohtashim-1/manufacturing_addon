@@ -514,6 +514,24 @@ def get_subassembly_qty_used(
 	return total
 
 
+def _sub_assembly_pieces_used(order_sheet, so_item, combo_item, exclude_parent=None):
+	"""Component pieces already on submitted Sub Assembly Reports for one combo line."""
+	if not order_sheet or not so_item or not combo_item:
+		return 0.0
+	row = frappe.db.sql(
+		"""
+		SELECT SUM(ct.sub_assembly_qty)
+		FROM `tabSub Assembly Report CT` ct
+		INNER JOIN `tabSub Assembly Report` p ON p.name = ct.parent
+		WHERE p.order_sheet = %s AND p.docstatus = 1
+		  AND ct.so_item = %s AND ct.combo_item = %s
+		  AND p.name != %s
+		""",
+		(order_sheet, so_item, combo_item, exclude_parent or ""),
+	)
+	return flt(row[0][0] if row else 0)
+
+
 def item_requires_sub_assembly(so_item, combo_item=None, article=None):
 	"""True when the Item has Sub Assembly (zip/button) styles for this line."""
 	if not so_item:
@@ -532,11 +550,94 @@ def item_requires_sub_assembly(so_item, combo_item=None, article=None):
 	)
 
 
+_COMBO_SAR_KEYWORDS = ("BUTTON", "ZIP", "ZIPPER")
+_ITEM_STYLE_FIELDS = (
+	"custom_cutting_style",
+	"custom_stitching_style",
+	"custom_checking_style",
+	"custom_packing",
+)
+
+
+def _style_combo_scope(style_row):
+	if not style_row:
+		return ""
+	scope = style_row.get("combo_item") if hasattr(style_row, "get") else getattr(style_row, "combo_item", None)
+	if not scope:
+		scope = (
+			style_row.get("stitching_component")
+			if hasattr(style_row, "get")
+			else getattr(style_row, "stitching_component", None)
+		)
+	return cstr(scope or "").strip()
+
+
+def _iter_item_style_rows_all(so_item):
+	if not so_item or not frappe.db.exists("Item", so_item):
+		return []
+	item = frappe.get_doc("Item", so_item)
+	rows = []
+	for field in _ITEM_STYLE_FIELDS:
+		rows.extend(item.get(field) or [])
+	return rows
+
+
+def combo_component_requires_sub_assembly(so_item, combo_item):
+	"""True when this SET component (DUVET/PILLOW/...) needs zip/button Sub Assembly.
+
+	Unscoped SET styles such as REBET BUTTON SET are stored on every combo row of
+	the Sub Assembly Report, but the work belongs only to the component whose
+	product styles mention button/zip (e.g. QUILT COVER BUTTON on DUVET).
+	"""
+	combo = cstr(combo_item or "").strip()
+	if not so_item or not combo:
+		return False
+
+	styles = _iter_item_style_rows_all(so_item)
+	combo_u = combo.upper()
+
+	for row in styles:
+		style_name = cstr(row.get("style") if hasattr(row, "get") else getattr(row, "style", ""))
+		is_sub = bool(row.get("is_subassembly") if hasattr(row, "get") else getattr(row, "is_subassembly", 0))
+		if not is_sub and not subassembly_material_type(style_name):
+			continue
+		if _style_combo_scope(row).upper() == combo_u:
+			return True
+
+	for row in styles:
+		if _style_combo_scope(row).upper() != combo_u:
+			continue
+		style_name = cstr(row.get("style") if hasattr(row, "get") else getattr(row, "style", "")).upper()
+		if any(keyword in style_name for keyword in _COMBO_SAR_KEYWORDS):
+			return True
+
+	return False
+
+
+def sub_assembly_combos_for_set(so_item):
+	"""Product Combo rows that Packing must wait on for Sub Assembly.
+
+	Falls back to every combo when the Item does not identify which component
+	carries the zip/button work.
+	"""
+	bundle_rows = frappe.get_all(
+		"Product Combo Item",
+		filters={"parent": so_item},
+		fields=["item", "pcs"],
+	)
+	if not bundle_rows:
+		return []
+	required = [b for b in bundle_rows if combo_component_requires_sub_assembly(so_item, b.item)]
+	return required or bundle_rows
+
+
 def get_submitted_sub_assembly_qty(order_sheet, so_item, combo_item=None):
 	"""Submitted Sub Assembly Report qty for one SO item / combo (component units).
 
 	Blank combo_item on a product-combo SET returns finished-set equivalent
 	(min of component_qty / pcs) so Packing can require SAR before packing.
+	Only combo components that actually need zip/button are included — Fitted
+	Sheet / Pillow must not zero the SET when Sub Assembly was done on DUVET.
 	"""
 	if not order_sheet or not so_item:
 		return 0.0
@@ -589,7 +690,7 @@ def get_submitted_sub_assembly_qty(order_sheet, so_item, combo_item=None):
 	)
 	total_map = {cstr(r.combo_item): flt(r.total_qty) for r in rows}
 	normalized = []
-	for b in bundle_rows:
+	for b in sub_assembly_combos_for_set(so_item):
 		pcs = flt(b.pcs) or 1
 		normalized.append(flt(total_map.get(cstr(b.item), 0)) / pcs)
 	return min(normalized) if normalized else 0.0
@@ -754,7 +855,7 @@ def validate_subassembly_qty_caps(doc, child_table_field, work_qty_field, report
 		# Combo component lines (pillow pcs=2 etc.) store component pieces
 		work_qty = finished_work_qty(row, raw_work_qty)
 
-		qty_ceiling, ceiling_label, _flow_component = _subassembly_row_ceiling(
+		qty_ceiling, ceiling_label, flow_component = _subassembly_row_ceiling(
 			doc, row, report_label
 		)
 		if qty_ceiling <= 0:
@@ -777,6 +878,40 @@ def validate_subassembly_qty_caps(doc, child_table_field, work_qty_field, report
 		combo_item = cstr(getattr(row, "combo_item", None) or "").strip()
 		style_rows = _subassembly_styles_for_item(row.so_item)
 		if not style_rows:
+			continue
+
+		if combo_item:
+			# Combo component line (DUVET / PILLOW): compare pieces with pieces.
+			# Stored style qty mixes set and piece units (e.g. 617 pillows booked
+			# as 1234), which blocked valid entries against a set-based max.
+			has_style = any(
+				not _style_component(sr) or _style_component(sr) == combo_item for sr in style_rows
+			)
+			if not has_style:
+				continue
+			max_pieces = flt(flow_component) or qty_ceiling * (flt(row.get("pcs")) or 1)
+			used_pieces = _sub_assembly_pieces_used(
+				order_sheet,
+				row.so_item,
+				combo_item,
+				exclude_parent=doc.name if doc.name else None,
+			)
+			if used_pieces + raw_work_qty > max_pieces + 1e-9:
+				msg = _(
+					"Row {0}: {1} Sub Assembly qty {2} cannot exceed the {3} limit. "
+					"Max {4} pcs, already sub-assembled {5} pcs, remaining {6} pcs."
+				).format(
+					row.idx,
+					combo_item,
+					raw_work_qty,
+					ceiling_label,
+					max_pieces,
+					used_pieces,
+					max(max_pieces - used_pieces, 0),
+				)
+				if throw:
+					frappe.throw(msg, title=_("{0} — Sub-Assembly Limit").format(report_label))
+				warnings.append(msg)
 			continue
 
 		for style_row in style_rows:

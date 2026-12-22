@@ -15,6 +15,7 @@ from manufacturing_addon.manufacturing_addon.utils.subassembly_bom import (
     apply_subassembly_contractor_qty,
     get_submitted_sub_assembly_qty,
     item_requires_sub_assembly,
+    sub_assembly_combos_for_set,
 )
 from manufacturing_addon.manufacturing_addon.utils.style_contractor_split import (
     apply_all_style_contractor_amounts,
@@ -1042,14 +1043,24 @@ class PackingReport(Document):
                     self.order_sheet, i.so_item, i.combo_item
                 )
                 if sar_qty <= 0:
+                    needed = ""
+                    if not i.combo_item:
+                        combos = [
+                            b.item
+                            for b in sub_assembly_combos_for_set(i.so_item)
+                            if b.item
+                        ]
+                        if combos:
+                            needed = " Required on: {0}.".format(", ".join(combos))
                     frappe.throw(
                         _(
                             "Cannot pack row {0} ({1}{2}): this item needs Sub Assembly "
-                            "(zip/button). Submit a Sub Assembly Report first, then pack."
+                            "(zip/button). Submit a Sub Assembly Report first, then pack.{3}"
                         ).format(
                             i.idx,
                             i.so_item or "N/A",
                             f" / {i.combo_item}" if i.combo_item else "",
+                            needed,
                         ),
                         title=_("Sub Assembly Required"),
                     )

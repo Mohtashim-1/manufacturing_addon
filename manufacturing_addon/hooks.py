@@ -43,7 +43,7 @@ doctype_js = {
         "public/js/item_connections.js",
         "public/js/style_rate_history_button.js",
     ],
-    "BOM" : "public/js/bom.js",
+    "BOM" : ["public/js/bom.js", "public/js/bom_related_update.js"],
     "Purchase Receipt" : "public/js/purchase_receipt.js",
     "Purchase Order" : "public/js/purchase_order.js",
     "Production Plan" : "public/js/production_plan.js",

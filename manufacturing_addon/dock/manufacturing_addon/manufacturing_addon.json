@@ -1,0 +1,40 @@
+{
+ "app": "manufacturing_addon",
+ "creation": "2026-12-05 18:00:00.000000",
+ "docstatus": 0,
+ "doctype": "Dock",
+ "idx": 0,
+ "items": [
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "website",
+   "link_to": "Manufacturing Addon (Custom)",
+   "link_type": "Sidebar",
+   "title": "Manufacturing Addon (Custom)"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "hammer",
+   "link_to": "Sales Addon",
+   "link_type": "Sidebar",
+   "title": "Sales Addon"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "hammer",
+   "link_to": "Standard",
+   "link_type": "Sidebar",
+   "title": "Standard"
+  }
+ ],
+ "modified": "2026-12-05 18:00:00.000000",
+ "modified_by": "Administrator",
+ "mount_on": "erpnext",
+ "name": "manufacturing_addon",
+ "owner": "Administrator",
+ "standard": 1,
+ "user": ""
+}

@@ -7,6 +7,7 @@ from frappe.utils import flt, getdate, nowdate
 
 from manufacturing_addon.manufacturing_addon.utils.report_style_contractor import (
 	billing_amount_for_work,
+	item_style_unit_amount,
 	_style_row_matches_report_line,
 )
 from manufacturing_addon.manufacturing_addon.utils.subassembly_bom import resolve_subassembly_unit_qty
@@ -21,12 +22,14 @@ REPORT_SOURCES = (
 	("Stitching Report", "Stitching Report CT", "Stitching", "stitching_qty"),
 	("Packing Report", "Packing Report CT", "Packing", "packaging_qty"),
 	("Quality Report", "Quality Report CT", "Quality", "quality_qty"),
+	("Checking Report", "Checking Report CT", "Checking", "checking_qty"),
 )
 
 ITEM_STYLE_CHILD_DOCTYPES = (
 	("custom_cutting_style", "Style CT"),
 	("custom_stitching_style", "Stitching Style"),
 	("custom_packing", "Packing Style"),
+	("custom_checking_style", "Checking Style"),
 )
 
 OPERATION_STYLE_FIELD = {
@@ -34,6 +37,7 @@ OPERATION_STYLE_FIELD = {
 	"Stitching": "custom_stitching_style",
 	"Packing": "custom_packing",
 	"Quality": "custom_stitching_style",
+	"Checking": "custom_checking_style",
 }
 
 SUBASSEMBLY_STYLE_DOCTYPES = ("Stitching Style", "Style CT", "Packing Style")
@@ -66,6 +70,16 @@ def _subassembly_row_names():
 	return names
 
 
+def order_sheet_list(filters):
+	"""The Order Sheet filter as a list: accepts one name, a list, or a JSON list."""
+	value = filters.get("order_sheet")
+	if isinstance(value, str) and value.startswith("["):
+		value = frappe.parse_json(value)
+	if not value:
+		return []
+	return [value] if isinstance(value, str) else [v for v in value if v]
+
+
 def _report_has_supplier(report_doctype):
 	return bool(frappe.get_meta(report_doctype).has_field("supplier"))
 
@@ -78,11 +92,11 @@ def _fetch_report_ct_rows(filters):
 	}
 	extra_order = ""
 	extra_supplier = ""
-	if filters.get("order_sheet"):
-		extra_order = " AND r.order_sheet = %(order_sheet)s"
-		values["order_sheet"] = filters["order_sheet"]
+	order_sheets = order_sheet_list(filters)
+	if order_sheets:
+		extra_order = " AND r.order_sheet IN %(order_sheets)s"
+		values["order_sheets"] = tuple(order_sheets)
 	if filters.get("contractor"):
-		extra_supplier = " AND r.supplier = %(contractor)s"
 		values["contractor"] = filters["contractor"]
 
 	rows = []
@@ -92,7 +106,10 @@ def _fetch_report_ct_rows(filters):
 		if not frappe.get_meta(ct).has_field(qty_field):
 			continue
 
-		supplier_col = "r.supplier" if _report_has_supplier(report) else "NULL"
+		has_supplier = _report_has_supplier(report)
+		supplier_col = "r.supplier" if has_supplier else "NULL"
+		# Reports without a supplier (Quality) are narrowed by contractor per line instead.
+		extra_supplier = " AND r.supplier = %(contractor)s" if has_supplier and filters.get("contractor") else ""
 		article_col = "ct.article" if frappe.get_meta(ct).has_field("article") else "NULL"
 
 		part = f"""
@@ -306,12 +323,22 @@ def _fetch_billing_lines(filters, ct_rows=None):
 
 		for style_row in style_rows:
 			is_sub = style_row.name in subassembly_names or bool(style_row.get("is_subassembly"))
+			if is_sub and ct_row.combo_item:
+				# Sub-assembly work (e.g. zip cutting) is once per finished set, as the Contractor
+				# Settlement bills it, so it is taken from whole-set lines only, not every component.
+				continue
 			style_row, rate, scope = _with_effective_rate(
 				style_row, ct_row.report_date, so_item, operation, ct_row.order_sheet
 			)
 			style_qty = resolve_subassembly_unit_qty(so_item, style_row) if is_sub else (
 				flt(style_row.get("qty") or 1) or 1
 			)
+			# A component line (pillow, flat sheet...) already counts pieces, e.g. 2 pillows per set,
+			# so the style's per-set qty must not multiply it again.
+			per_piece = bool(ct_row.combo_item) and not is_sub
+			set_qty = style_qty
+			if per_piece:
+				style_qty = 1
 			op = _billing_operation(operation, style_row, subassembly_names)
 
 			splits = resolve_style_splits(style_row, sc_list, work_qty, default_contractor)
@@ -327,6 +354,9 @@ def _fetch_billing_lines(filters, ct_rows=None):
 				if is_sub or scope == "order_sheet" or frozen_rate:
 					billable_qty = flt(split_work_qty) * style_qty
 					amount = billable_qty * use_rate
+				elif per_piece:
+					billable_qty = flt(split_work_qty)
+					amount = billable_qty * item_style_unit_amount(style_row) / set_qty
 				else:
 					billable_qty, amount = billable_amount_for_split(
 						so_item, style_row, split_work_qty, sc
@@ -354,9 +384,13 @@ def _fetch_billing_lines(filters, ct_rows=None):
 						"qty": billable_qty,
 						"amount": amount,
 						"is_subassembly": is_sub,
+						"work_qty": flt(split_work_qty),
 					}
 				)
 
+	if filters.get("contractor"):
+		# A report line can be split across contractors, so keep only the selected one's share.
+		lines = [line for line in lines if line.get("contractor") == filters["contractor"]]
 	return lines
 
 

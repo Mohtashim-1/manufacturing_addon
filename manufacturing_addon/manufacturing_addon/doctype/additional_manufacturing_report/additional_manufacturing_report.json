@@ -1,0 +1,361 @@
+{
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Manufacturing Addon",
+ "name": "Additional Manufacturing Report",
+ "creation": "2026-12-04 00:00:00",
+ "modified": "2026-12-05 18:30:00.000000",
+ "owner": "Administrator",
+ "modified_by": "Administrator",
+ "field_order": [
+  "operation",
+  "date",
+  "get_data",
+  "column_break_mwvt",
+  "time",
+  "column_break_qnok",
+  "order_sheet",
+  "column_break_qcib",
+  "customer",
+  "column_break_jvkk",
+  "shipment_date",
+  "column_break_cwel",
+  "supplier",
+  "billing_section",
+  "company",
+  "billing_column",
+  "style",
+  "rate",
+  "cutting_report_data_section",
+  "items",
+  "section_break_yedn",
+  "ordered_qty",
+  "column_break_lyzi",
+  "ready_qty",
+  "column_break_ruhf",
+  "percentage",
+  "section_break_lrdd",
+  "article_wise_report",
+  "carton_section",
+  "cartons",
+  "carton_summary_section",
+  "total_cartons",
+  "column_break_carton_total",
+  "total_carton_amount",
+  "carton_allocation_section",
+  "carton_allocation",
+  "section_break_c7ga",
+  "remarks",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "operation",
+   "label": "Type",
+   "fieldtype": "Link",
+   "options": "Operation",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "default": "Today",
+   "fieldname": "date",
+   "fieldtype": "Date",
+   "in_filter": 1,
+   "in_list_view": 1,
+   "in_preview": 1,
+   "in_standard_filter": 1,
+   "label": "Posting Date"
+  },
+  {
+   "fieldname": "get_data",
+   "fieldtype": "Button",
+   "label": "Get Data"
+  },
+  {
+   "fieldname": "column_break_mwvt",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Now",
+   "fieldname": "time",
+   "fieldtype": "Time",
+   "in_filter": 1,
+   "in_list_view": 1,
+   "in_preview": 1,
+   "in_standard_filter": 1,
+   "label": "Posting Time"
+  },
+  {
+   "fieldname": "column_break_qnok",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "order_sheet",
+   "fieldtype": "Link",
+   "in_filter": 1,
+   "in_global_search": 1,
+   "in_list_view": 1,
+   "in_preview": 1,
+   "in_standard_filter": 1,
+   "label": "Order Sheet",
+   "options": "Order Sheet",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only_depends_on": "eval:doc.docstatus !== 0"
+  },
+  {
+   "fieldname": "column_break_qcib",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fetch_from": "order_sheet.customer",
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "in_filter": 1,
+   "in_global_search": 1,
+   "in_list_view": 1,
+   "in_preview": 1,
+   "in_standard_filter": 1,
+   "label": "Customer",
+   "options": "Customer"
+  },
+  {
+   "fieldname": "column_break_jvkk",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fetch_from": "order_sheet.shipment_date",
+   "fieldname": "shipment_date",
+   "fieldtype": "Data",
+   "in_filter": 1,
+   "in_global_search": 1,
+   "in_list_view": 1,
+   "in_preview": 1,
+   "in_standard_filter": 1,
+   "label": "Shipment Date"
+  },
+  {
+   "fieldname": "column_break_cwel",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "supplier",
+   "fieldtype": "Link",
+   "in_filter": 1,
+   "in_global_search": 1,
+   "in_list_view": 1,
+   "in_preview": 1,
+   "in_standard_filter": 1,
+   "label": "Supplier",
+   "options": "Manufacturing Contractor",
+   "reqd": 1
+  },
+  {
+   "fieldname": "billing_section",
+   "label": "Contractor Billing",
+   "fieldtype": "Section Break",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "billing_column",
+   "label": "",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "style",
+   "label": "Style",
+   "fieldtype": "Link",
+   "options": "Style",
+   "reqd": 0,
+   "in_list_view": 0,
+   "depends_on": "eval:doc.operation!='Carton'"
+  },
+  {
+   "fieldname": "rate",
+   "label": "Rate per Unit",
+   "fieldtype": "Currency",
+   "non_negative": 1,
+   "description": "Enter the agreed rate per processed unit. Selecting a Style loads its default rate.",
+   "depends_on": "eval:doc.operation!='Carton'"
+  },
+  {
+   "fieldname": "cutting_report_data_section",
+   "fieldtype": "Section Break",
+   "label": "Additional Manufacturing Data",
+   "depends_on": "eval:doc.operation!='Carton'"
+  },
+  {
+   "fieldname": "items",
+   "label": "Additional Manufacturing Items",
+   "fieldtype": "Table",
+   "options": "Additional Manufacturing Report Item",
+   "reqd": 0
+  },
+  {
+   "fieldname": "section_break_yedn",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.operation!='Carton'"
+  },
+  {
+   "fieldname": "ordered_qty",
+   "fieldtype": "Float",
+   "in_filter": 1,
+   "in_list_view": 1,
+   "in_preview": 1,
+   "in_standard_filter": 1,
+   "label": "Ordered Qty",
+   "non_negative": 1,
+   "precision": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_lyzi",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "ready_qty",
+   "fieldtype": "Float",
+   "in_filter": 1,
+   "in_list_view": 1,
+   "in_preview": 1,
+   "in_standard_filter": 1,
+   "label": "Ready Qty",
+   "precision": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_ruhf",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "percentage",
+   "fieldtype": "Percent",
+   "in_filter": 1,
+   "in_list_view": 1,
+   "in_preview": 1,
+   "in_standard_filter": 1,
+   "label": "Percentage",
+   "precision": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_lrdd",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.operation!='Carton'"
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "article_wise_report",
+   "fieldtype": "HTML",
+   "label": "Article Wise Report"
+  },
+  {
+   "fieldname": "carton_section",
+   "fieldtype": "Section Break",
+   "label": "Carton",
+   "depends_on": "eval:doc.operation=='Carton'"
+  },
+  {
+   "fieldname": "cartons",
+   "fieldtype": "Table",
+   "label": "Cartons",
+   "options": "Additional Manufacturing Carton"
+  },
+  {
+   "fieldname": "carton_summary_section",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.operation=='Carton'"
+  },
+  {
+   "fieldname": "total_cartons",
+   "fieldtype": "Float",
+   "label": "Total Cartons",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_carton_total",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "total_carton_amount",
+   "fieldtype": "Currency",
+   "label": "Total Amount",
+   "read_only": 1
+  },
+  {
+   "fieldname": "carton_allocation_section",
+   "fieldtype": "Section Break",
+   "label": "Carton Cost Allocation",
+   "depends_on": "eval:doc.operation=='Carton'",
+   "description": "Get Data spreads the Total Amount across the Order Sheet's products in proportion to their Order Qty."
+  },
+  {
+   "fieldname": "carton_allocation",
+   "fieldtype": "Table",
+   "label": "Carton Cost Allocation",
+   "options": "Additional Manufacturing Carton Allocation"
+  },
+  {
+   "fieldname": "section_break_c7ga",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "remarks",
+   "label": "Remarks",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Additional Manufacturing Report",
+   "print_hide": 1,
+   "read_only": 1,
+   "search_index": 1
+  }
+ ],
+ "autoname": "format:AMR-{YY}-{MM}-{####}",
+ "naming_rule": "Expression",
+ "is_submittable": 1,
+ "track_changes": 1,
+ "sort_field": "date",
+ "sort_order": "DESC",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1,
+   "report": 1,
+   "print": 1,
+   "export": 1
+  },
+  {
+   "role": "Order Sheet Create",
+   "read": 1,
+   "select": 1,
+   "write": 1,
+   "create": 1,
+   "submit": 1,
+   "report": 1,
+   "print": 1
+  }
+ ],
+ "rows_threshold_for_grid_search": 20,
+ "row_format": "Dynamic"
+}

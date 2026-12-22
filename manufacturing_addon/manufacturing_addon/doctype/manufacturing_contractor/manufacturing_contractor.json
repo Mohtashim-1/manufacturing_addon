@@ -18,6 +18,7 @@
    "fieldname": "supplier",
    "fieldtype": "Link",
    "label": "Supplier",
+   "link_filters": "[[\"Supplier\",\"supplier_group\",\"=\",\"CONTRACTOR\"]]",
    "options": "Supplier"
   },
   {
@@ -54,11 +55,11 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-07-31 07:31:05.059867",
+ "modified": "2026-12-05 18:12:54.923336",
  "modified_by": "Administrator",
  "module": "Manufacturing Addon",
  "name": "Manufacturing Contractor",
- "naming_rule": "Expression",
+ "naming_rule": "Expression (old style)",
  "owner": "Administrator",
  "permissions": [
   {

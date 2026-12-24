@@ -212,16 +212,46 @@ function ensure_subassembly_dialog_style() {
 		.pp-subassembly-dialog .pp-sa-table th { position: sticky; top: 0; z-index: 1; background: #f4f5f6; text-align: left; font-weight: 600; padding: 8px; border-bottom: 1px solid #d1d8dd; }
 		.pp-subassembly-dialog .pp-sa-table td { padding: 6px 8px; border-bottom: 1px solid #eef0f2; vertical-align: middle; }
 		.pp-subassembly-dialog .pp-sa-table .pp-sa-item { white-space: normal; line-height: 1.3; word-break: break-word; }
-		.pp-subassembly-dialog .pp-sa-table select,
-		.pp-subassembly-dialog .pp-sa-table input { width: 100%; height: 32px; }
+		.pp-subassembly-dialog .pp-sa-table select.pp-sa-type {
+			appearance: auto !important;
+			-webkit-appearance: menulist !important;
+			width: 100%;
+			height: 32px;
+			padding: 0 8px;
+			border: 1px solid #b8c0c8;
+			border-radius: 6px;
+			background: #fff;
+			color: #1f272e;
+			cursor: pointer;
+		}
+		.pp-subassembly-dialog .pp-sa-table select.pp-sa-type:disabled {
+			background: #f4f5f6;
+			color: #6c7680;
+			cursor: not-allowed;
+		}
+		.pp-subassembly-dialog .pp-sa-table input[type="checkbox"] {
+			width: 16px !important;
+			height: 16px !important;
+			margin: 0;
+			cursor: pointer;
+		}
+		.pp-subassembly-dialog .pp-sa-supplier input,
+		.pp-subassembly-dialog .pp-sa-supplier .control-value {
+			width: 100%;
+			min-height: 32px;
+			border: 1px solid #b8c0c8;
+			border-radius: 6px;
+			background: #fff;
+			padding: 4px 8px;
+		}
 		.pp-subassembly-dialog .pp-sa-table .frappe-control { margin: 0; }
 		.pp-subassembly-dialog .pp-sa-changed td { background: #fff4ce; }
 		.pp-subassembly-dialog .pp-sa-blocked td { background: #f8d7da; }
 		.pp-subassembly-dialog .pp-sa-note { margin-top: 8px; color: #6c7680; }
-		.pp-subassembly-dialog .col-check { width: 42px; }
+		.pp-subassembly-dialog .col-check { width: 42px; text-align: center; }
 		.pp-subassembly-dialog .col-qty { width: 90px; }
-		.pp-subassembly-dialog .col-type { width: 150px; }
-		.pp-subassembly-dialog .col-supplier { width: 220px; }
+		.pp-subassembly-dialog .col-type { width: 170px; }
+		.pp-subassembly-dialog .col-supplier { width: 230px; }
 		.pp-subassembly-dialog .col-wo { width: 180px; }
 	`;
 }
@@ -264,10 +294,10 @@ function render_subassembly_table(dialog) {
 							<td class="col-qty">${frappe.utils.escape_html(format_number(row.qty, null, 2))}</td>
 							<td class="col-type">${frappe.utils.escape_html(row.current_type || "")}</td>
 							<td class="col-type">
-								<select class="form-control pp-sa-type" ${row.work_order ? "disabled" : ""}>
-									${["In House", "Subcontract", "Material Request"].map(type =>
-										`<option value="${type}" ${row.manufacturing_type === type ? "selected" : ""}>${__(type)}</option>`
-									).join("")}
+								<select class="pp-sa-type" ${row.work_order ? "disabled" : ""} title="${__("In House, Subcontract, Material Request")}">
+									<option value="In House" ${row.manufacturing_type === "In House" ? "selected" : ""}>${__("In House")}</option>
+									<option value="Subcontract" ${row.manufacturing_type === "Subcontract" ? "selected" : ""}>${__("Subcontract")}</option>
+									<option value="Material Request" ${row.manufacturing_type === "Material Request" ? "selected" : ""}>${__("Material Request")}</option>
 								</select>
 							</td>
 							<td class="col-supplier pp-sa-supplier"></td>

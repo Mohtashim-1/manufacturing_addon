@@ -164,12 +164,31 @@ class ProductionPlan(ERPNextProductionPlan):
 		if not wo_list:
 			frappe.msgprint(_("No Work Orders were created"))
 
+	@frappe.whitelist()
+	def make_material_request(self):
+		# Draft requests do not yet contribute to requested_qty.
+		drafts = set(frappe.get_all("Material Request Item",
+			filters={"production_plan": self.name, "docstatus": 0},
+			pluck="material_request_plan_item"))
+		original = self.mr_items
+		try:
+			self.mr_items = [r for r in original if r.name not in drafts]
+			return super().make_material_request()
+		finally:
+			self.mr_items = original
+
 	def make_subcontracted_purchase_order(self, subcontracted_po, purchase_orders, po_naming_series=None):
 		if not subcontracted_po:
 			frappe.logger().info("[PP Custom] No subcontracted PO to create for %s", self.name)
 			return
 
+		linked = set(frappe.get_all("Purchase Order Item",
+			filters={"production_plan": self.name, "docstatus": ["<", 2]},
+			pluck="production_plan_sub_assembly_item"))
 		for supplier, po_list in subcontracted_po.items():
+			po_list = [row for row in po_list if row.name not in linked]
+			if not po_list:
+				continue
 			po = frappe.new_doc("Purchase Order")
 			if po_naming_series:
 				po.naming_series = po_naming_series
@@ -197,7 +216,18 @@ class ProductionPlan(ERPNextProductionPlan):
 
 				po.append("items", po_data)
 
-			po.set_service_items_for_finished_goods()
+			# This ERPNext version's BOM lookup requires a list, not a set.
+			from erpnext.subcontracting.doctype.subcontracting_bom.subcontracting_bom import (
+				get_subcontracting_boms_for_finished_goods,
+			)
+			from frappe.utils import flt
+
+			boms = get_subcontracting_boms_for_finished_goods([i.fg_item for i in po.items])
+			for item in po.items:
+				if bom := boms.get(item.fg_item):
+					item.item_code = bom.service_item
+					item.qty = flt(item.fg_item_qty) * flt(bom.conversion_factor)
+					item.uom = bom.service_item_uom
 			po.set_missing_values()
 			po.flags.ignore_mandatory = True
 			po.flags.ignore_validate = True

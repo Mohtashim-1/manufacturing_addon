@@ -1,6 +1,9 @@
 import frappe
 from frappe import _
+from frappe.utils import flt
 from erpnext.buying.doctype.purchase_order.purchase_order import PurchaseOrder as ERPNextPurchaseOrder
+
+PENDING_APPROVAL_STATES = ("Pending For Approval", "On-Hold")
 
 
 class PurchaseOrder(ERPNextPurchaseOrder):
@@ -80,7 +83,8 @@ class PurchaseOrder(ERPNextPurchaseOrder):
 		# Call parent validate
 		super().validate()
 		self.validate_po_qty_against_mr()
-		
+		self.validate_pending_rate_lock()
+
 		# CRITICAL: Restore user's supplier if it was reset during validate
 		if user_supplier_before and self.supplier != user_supplier_before:
 			print(f"[PO DEBUG] ⚠️ validate: Supplier reset detected!")
@@ -88,6 +92,32 @@ class PurchaseOrder(ERPNextPurchaseOrder):
 			print(f"[PO DEBUG] Restoring supplier to: {user_supplier_before}")
 			self.supplier = user_supplier_before
 			self._user_supplier = user_supplier_before
+
+	def before_print(self, settings=None):
+		if self.workflow_state in PENDING_APPROVAL_STATES:
+			frappe.throw(
+				_("Print is locked while this Purchase Order is waiting for approval."),
+				frappe.PermissionError,
+			)
+
+	def validate_pending_rate_lock(self):
+		if self.is_new() or self.workflow_state not in PENDING_APPROVAL_STATES:
+			return
+		if self.flags.get("allow_pending_rate_change"):
+			return
+		previous = {
+			row.name: flt(row.rate)
+			for row in frappe.get_all(
+				"Purchase Order Item",
+				filters={"parent": self.name},
+				fields=["name", "rate"],
+			)
+		}
+		for row in self.items:
+			if row.name in previous and flt(row.rate) != previous[row.name]:
+				frappe.throw(
+					_("Use Change Rate to change the rate while this Purchase Order is waiting for approval.")
+				)
 	
 	def validate_material_request_required(self):
 		"""
@@ -575,3 +605,55 @@ class PurchaseOrder(ERPNextPurchaseOrder):
 				print(f"  - ✓ Validation passed")
 		
 		print(f"{'='*80}\n")
+
+
+@frappe.whitelist()
+def change_pending_rates(purchase_order, rates, reason=None):
+	if "System Manager" not in frappe.get_roles():
+		frappe.throw(_("Only System Managers can change the rate during approval."), frappe.PermissionError)
+
+	if isinstance(rates, str):
+		rates = frappe.parse_json(rates)
+
+	po = frappe.get_doc("Purchase Order", purchase_order)
+	po.check_permission("write")
+	if po.docstatus != 0 or po.workflow_state not in PENDING_APPROVAL_STATES:
+		frappe.throw(_("Rate can be changed only while the Purchase Order is waiting for approval."))
+
+	by_name = {row.name: row for row in po.items}
+	changes = []
+	for entry in rates or []:
+		row = by_name.get(entry.get("name"))
+		if not row:
+			frappe.throw(_("Purchase Order item not found."))
+		new_rate = flt(entry.get("rate"))
+		if new_rate < 0:
+			frappe.throw(_("Rate cannot be negative for {0}.").format(row.item_code or row.fg_item))
+		old_rate = flt(row.rate)
+		if new_rate == old_rate:
+			continue
+		row.rate = new_rate
+		if row.meta.has_field("custom_po_rate"):
+			row.custom_po_rate = new_rate
+		if row.meta.has_field("custom_po_amount"):
+			row.custom_po_amount = flt(new_rate) * flt(row.qty)
+		changes.append(
+			_("Row {0} {1}: {2} to {3}").format(
+				row.idx,
+				row.item_code or row.fg_item or row.item_name,
+				old_rate,
+				new_rate,
+			)
+		)
+
+	if not changes:
+		frappe.throw(_("No rate changes to save."))
+
+	po.flags.allow_pending_rate_change = True
+	po.save()
+	user = frappe.utils.get_fullname(frappe.session.user) or frappe.session.user
+	comment = _("{0} changed the rate through Change Rate. {1}").format(user, "; ".join(changes))
+	if reason:
+		comment += " " + _("Reason: {0}").format(reason)
+	po.add_comment("Comment", comment)
+	return {"changed": len(changes), "comment": comment}

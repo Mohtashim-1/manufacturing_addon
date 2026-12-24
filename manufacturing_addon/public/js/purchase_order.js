@@ -471,3 +471,87 @@ frappe.ui.form.on("Purchase Order", {
 		}, 500);
 	}
 });
+
+function po_waiting_for_approval(frm) {
+	return ["Pending For Approval", "On-Hold"].includes(frm.doc.workflow_state);
+}
+
+function lock_po_print(frm) {
+	if (!po_waiting_for_approval(frm)) return;
+	frm.print_doc = function () {
+		frappe.msgprint(__("Print is locked while this Purchase Order is waiting for approval."));
+	};
+	frm.page.wrapper.find(".btn-print-print, .btn-print").hide();
+	frm.page.menu.find(".menu-item-label").filter(function () {
+		return $(this).text().trim() === __("Print");
+	}).closest("li").hide();
+}
+
+frappe.ui.form.on("Purchase Order", {
+	refresh(frm) {
+		if (frm.is_new()) return;
+		lock_po_print(frm);
+		if (!po_waiting_for_approval(frm)) return;
+
+		frm.set_intro(__("Print is locked while this Purchase Order is waiting for approval."), "orange");
+		const grid = frm.fields_dict.items?.grid;
+		if (grid) {
+			grid.update_docfield_property("rate", "read_only", 1);
+			if (frappe.meta.has_field("Purchase Order Item", "custom_po_rate")) {
+				grid.update_docfield_property("custom_po_rate", "read_only", 1);
+			}
+		}
+
+		if (!frappe.user.has_role("System Manager") || frm.doc.docstatus !== 0) return;
+		frm.add_custom_button(__("Change Rate"), () => {
+			const dialog = new frappe.ui.Dialog({
+				title: __("Change Rate"),
+				size: "large",
+				fields: [
+					{
+						fieldname: "items",
+						fieldtype: "Table",
+						cannot_add_rows: 1,
+						cannot_delete_rows: 1,
+						in_place_edit: true,
+						fields: [
+							{fieldname: "name", fieldtype: "Data", hidden: 1},
+							{fieldname: "item_code", label: __("Item"), fieldtype: "Data", read_only: 1, in_list_view: 1},
+							{fieldname: "qty", label: __("Qty"), fieldtype: "Float", read_only: 1, in_list_view: 1},
+							{fieldname: "current_rate", label: __("Current Rate"), fieldtype: "Currency", read_only: 1, in_list_view: 1},
+							{fieldname: "rate", label: __("New Rate"), fieldtype: "Currency", reqd: 1, in_list_view: 1},
+						],
+						data: (frm.doc.items || []).map(row => ({
+							name: row.name,
+							item_code: row.item_code || row.fg_item,
+							qty: row.qty,
+							current_rate: row.rate,
+							rate: row.rate,
+						})),
+					},
+					{fieldname: "reason", label: __("Reason"), fieldtype: "Small Text"},
+				],
+				primary_action_label: __("Save Rate"),
+				primary_action(values) {
+					const rows = dialog.fields_dict.items.grid.get_data();
+					frappe.call({
+						method: "manufacturing_addon.manufacturing_addon.doctype.purchase_order.purchase_order.change_pending_rates",
+						args: {
+							purchase_order: frm.doc.name,
+							rates: rows.map(row => ({name: row.name, rate: row.rate})),
+							reason: values.reason || "",
+						},
+						freeze: true,
+						callback() {
+							dialog.hide();
+							frm.reload_doc();
+						},
+					});
+				},
+			});
+			dialog.fields_dict.items.df.data = dialog.fields_dict.items.df.data;
+			dialog.show();
+			dialog.fields_dict.items.grid.refresh();
+		});
+	},
+});

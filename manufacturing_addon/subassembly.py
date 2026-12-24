@@ -4,6 +4,16 @@ from frappe.utils import getdate, nowdate
 from erpnext.stock.utils import get_or_make_bin
 
 
+def align_required_by(doc):
+	doc_date = getdate(doc.get("transaction_date") or nowdate())
+	for item in doc.get("items") or []:
+		if not item.schedule_date or getdate(item.schedule_date) < doc_date:
+			item.schedule_date = doc_date
+	dates = [getdate(item.schedule_date) for item in doc.get("items") or [] if item.schedule_date]
+	if dates and doc.meta.has_field("schedule_date"):
+		doc.schedule_date = min(dates)
+
+
 def _remove_draft_line(doctype, filters):
 	links = frappe.get_all(doctype + " Item", filters={**filters, "docstatus": ["<", 2]},
 		fields=["parent", "name"])
@@ -23,6 +33,13 @@ def _remove_draft_line(doctype, filters):
 		doc.delete()
 	else:
 		doc.remove(line)
+		align_required_by(doc)
+		# These drafts were created with validation skipped, so a normal save
+		# rejects dates and blank service items that were already on the draft.
+		doc.flags.ignore_validate = True
+		doc.flags.ignore_mandatory = True
+		if hasattr(doc, "calculate_taxes_and_totals"):
+			doc.calculate_taxes_and_totals()
 		doc.save()
 	return doc.name
 
@@ -136,6 +153,7 @@ def _create_follow_on_docs(plan, changes, po_series):
 				warehouse=item.warehouse, schedule_date=item.schedule_date, sales_order=item.sales_order,
 				production_plan=plan.name, material_request_plan_item=item.name))
 		request.run_method("set_missing_values")
+		align_required_by(request)
 		request.insert()
 		created.append(request.name)
 	return created

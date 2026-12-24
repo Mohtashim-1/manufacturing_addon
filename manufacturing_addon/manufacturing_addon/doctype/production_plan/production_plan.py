@@ -229,6 +229,8 @@ class ProductionPlan(ERPNextProductionPlan):
 					item.qty = flt(item.fg_item_qty) * flt(bom.conversion_factor)
 					item.uom = bom.service_item_uom
 			po.set_missing_values()
+			from manufacturing_addon.subassembly import align_required_by
+			align_required_by(po)
 			po.flags.ignore_mandatory = True
 			po.flags.ignore_validate = True
 			po.insert()

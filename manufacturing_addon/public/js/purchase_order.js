@@ -487,6 +487,116 @@ function lock_po_print(frm) {
 	}).closest("li").hide();
 }
 
+function ensure_po_rate_dialog_style() {
+	if (document.getElementById("po-rate-dialog-style")) return;
+	const style = document.createElement("style");
+	style.id = "po-rate-dialog-style";
+	style.textContent = `
+		.po-rate-dialog .modal-dialog { max-width: 920px; width: 92vw; }
+		.po-rate-dialog .po-rate-wrap { max-height: 52vh; overflow: auto; border: 1px solid #d1d8dd; border-radius: 8px; }
+		.po-rate-dialog .po-rate-table { width: 100%; border-collapse: collapse; background: #fff; }
+		.po-rate-dialog .po-rate-table th { position: sticky; top: 0; background: #f4f5f6; text-align: left; font-weight: 600; padding: 10px 12px; border-bottom: 1px solid #d1d8dd; white-space: nowrap; }
+		.po-rate-dialog .po-rate-table td { padding: 10px 12px; border-bottom: 1px solid #eef0f2; vertical-align: middle; }
+		.po-rate-dialog .po-rate-table .po-rate-item { white-space: normal; line-height: 1.35; word-break: break-word; }
+		.po-rate-dialog .po-rate-table .po-rate-num { text-align: right; white-space: nowrap; width: 120px; }
+		.po-rate-dialog .po-rate-table input.po-rate-new {
+			width: 140px; height: 34px; text-align: right; border: 1px solid #c7cdd3; border-radius: 6px; padding: 4px 8px; background: #fff;
+		}
+		.po-rate-dialog .po-rate-table input.po-rate-new:focus { border-color: #2490ef; outline: none; box-shadow: 0 0 0 2px rgba(36, 144, 239, 0.15); }
+		.po-rate-dialog .po-rate-changed td { background: #fff4ce; }
+		.po-rate-dialog .po-rate-hint { margin: 0 0 10px; color: #6c7680; }
+	`;
+	document.head.appendChild(style);
+}
+
+function open_change_rate_dialog(frm) {
+	ensure_po_rate_dialog_style();
+	const items = frm.doc.items || [];
+	const currency = frm.doc.currency || "";
+	const rows_html = items.map((row, index) => {
+		const item = frappe.utils.escape_html(row.item_code || row.fg_item || row.item_name || "");
+		const item_name = row.item_name && row.item_name !== row.item_code
+			? `<div class="text-muted">${frappe.utils.escape_html(row.item_name)}</div>`
+			: "";
+		return `
+			<tr data-name="${frappe.utils.escape_html(row.name)}" data-current="${row.rate}">
+				<td class="po-rate-num">${index + 1}</td>
+				<td class="po-rate-item">${item}${item_name}</td>
+				<td class="po-rate-num">${format_number(row.qty, null, 2)}</td>
+				<td class="po-rate-num">${format_currency(row.rate, currency)}</td>
+				<td class="po-rate-num"><input class="po-rate-new" type="number" step="any" min="0" value="${row.rate}"></td>
+			</tr>
+		`;
+	}).join("");
+
+	const dialog = new frappe.ui.Dialog({
+		title: __("Change Rate"),
+		fields: [
+			{
+				fieldname: "items_html",
+				fieldtype: "HTML",
+				options: `
+					<p class="po-rate-hint">${__("Enter the new rate. Changed rows are highlighted.")}</p>
+					<div class="po-rate-wrap">
+						<table class="po-rate-table">
+							<thead>
+								<tr>
+									<th class="po-rate-num">${__("No.")}</th>
+									<th>${__("Item")}</th>
+									<th class="po-rate-num">${__("Qty")}</th>
+									<th class="po-rate-num">${__("Current Rate")}</th>
+									<th class="po-rate-num">${__("New Rate")}</th>
+								</tr>
+							</thead>
+							<tbody>${rows_html}</tbody>
+						</table>
+					</div>
+				`,
+			},
+			{fieldname: "reason", label: __("Reason"), fieldtype: "Small Text"},
+		],
+		primary_action_label: __("Save Rate"),
+		primary_action(values) {
+			const rates = [];
+			let invalid = false;
+			dialog.$wrapper.find("tbody tr").each(function () {
+				const name = $(this).attr("data-name");
+				const rate = $(this).find(".po-rate-new").val();
+				if (rate === "" || isNaN(rate) || Number(rate) < 0) {
+					invalid = true;
+					return false;
+				}
+				rates.push({name, rate: Number(rate)});
+			});
+			if (invalid || !rates.length) {
+				frappe.msgprint(__("Enter a valid rate for every item."));
+				return;
+			}
+			frappe.call({
+				method: "manufacturing_addon.manufacturing_addon.doctype.purchase_order.purchase_order.change_pending_rates",
+				args: {
+					purchase_order: frm.doc.name,
+					rates,
+					reason: values.reason || "",
+				},
+				freeze: true,
+				callback() {
+					dialog.hide();
+					frm.reload_doc();
+				},
+			});
+		},
+	});
+	dialog.$wrapper.addClass("po-rate-dialog");
+	dialog.show();
+	dialog.$wrapper.on("input", ".po-rate-new", function () {
+		const row = $(this).closest("tr");
+		const changed = Number($(this).val()) !== Number(row.attr("data-current"));
+		row.toggleClass("po-rate-changed", changed);
+	});
+	dialog.$wrapper.find(".po-rate-new").first().focus().select();
+}
+
 frappe.ui.form.on("Purchase Order", {
 	refresh(frm) {
 		if (frm.is_new()) return;
@@ -503,55 +613,6 @@ frappe.ui.form.on("Purchase Order", {
 		}
 
 		if (!frappe.user.has_role("System Manager") || frm.doc.docstatus !== 0) return;
-		frm.add_custom_button(__("Change Rate"), () => {
-			const dialog = new frappe.ui.Dialog({
-				title: __("Change Rate"),
-				size: "large",
-				fields: [
-					{
-						fieldname: "items",
-						fieldtype: "Table",
-						cannot_add_rows: 1,
-						cannot_delete_rows: 1,
-						in_place_edit: true,
-						fields: [
-							{fieldname: "name", fieldtype: "Data", hidden: 1},
-							{fieldname: "item_code", label: __("Item"), fieldtype: "Data", read_only: 1, in_list_view: 1},
-							{fieldname: "qty", label: __("Qty"), fieldtype: "Float", read_only: 1, in_list_view: 1},
-							{fieldname: "current_rate", label: __("Current Rate"), fieldtype: "Currency", read_only: 1, in_list_view: 1},
-							{fieldname: "rate", label: __("New Rate"), fieldtype: "Currency", reqd: 1, in_list_view: 1},
-						],
-						data: (frm.doc.items || []).map(row => ({
-							name: row.name,
-							item_code: row.item_code || row.fg_item,
-							qty: row.qty,
-							current_rate: row.rate,
-							rate: row.rate,
-						})),
-					},
-					{fieldname: "reason", label: __("Reason"), fieldtype: "Small Text"},
-				],
-				primary_action_label: __("Save Rate"),
-				primary_action(values) {
-					const rows = dialog.fields_dict.items.grid.get_data();
-					frappe.call({
-						method: "manufacturing_addon.manufacturing_addon.doctype.purchase_order.purchase_order.change_pending_rates",
-						args: {
-							purchase_order: frm.doc.name,
-							rates: rows.map(row => ({name: row.name, rate: row.rate})),
-							reason: values.reason || "",
-						},
-						freeze: true,
-						callback() {
-							dialog.hide();
-							frm.reload_doc();
-						},
-					});
-				},
-			});
-			dialog.fields_dict.items.df.data = dialog.fields_dict.items.df.data;
-			dialog.show();
-			dialog.fields_dict.items.grid.refresh();
-		});
+		frm.add_custom_button(__("Change Rate"), () => open_change_rate_dialog(frm));
 	},
 });
